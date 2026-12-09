@@ -31,7 +31,10 @@ on:
         type: string
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}
+  # A render commit's own push never cancels the run that pushed it: that run
+  # waits for the render to finish, then cc-guides skips it.
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch' && !startsWith(github.event.head_commit.message, 'chore: re-render guides (')) }}
 permissions: {contents: write}
 jobs:
   guides:
