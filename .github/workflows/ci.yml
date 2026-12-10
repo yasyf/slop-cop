@@ -20,13 +20,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # On a push to main, decide what is left to grade. run=false: a merged PR
-  # whose head has this exact tree passed CI, so the jobs PR CI also runs are
-  # skipped. macos=false: every file the push changed is a doc or guide file,
-  # so the macOS legs (which PR CI never runs) are skipped too. Any lookup that
-  # fails falls through to running everything.
   gate:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -35,59 +30,52 @@ jobs:
       pull-requests: read
     outputs:
       run: ${{ steps.check.outputs.run }}
-      macos: ${{ steps.check.outputs.macos }}
     steps:
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ inputs.commit || github.sha }}
         run: |
           run=true
-          if tree="$(gh api "repos/$REPO/git/commits/$SHA" --jq .tree.sha)" &&
-            heads="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | .head.sha')"; then
-            for head in $heads; do
-              head_tree="$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha)" || continue
-              [ "$head_tree" = "$tree" ] || continue
-              passed="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&status=success&per_page=1" --jq .total_count)" || continue
-              if [ "${passed:-0}" -gt 0 ]; then
-                echo "$SHA has the tree of PR head $head, whose CI passed; skipping the rerun"
-                run=false
-                break
-              fi
-            done
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if tag="$(gh api --paginate "repos/$REPO/git/matching-refs/tags/v?per_page=100" --jq '.[].ref | ltrimstr("refs/tags/")' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)" &&
+              [ -n "$tag" ] &&
+              files="$(gh api "repos/$REPO/compare/$tag...$SHA" --jq 'if .status != "ahead" or (.files | length) >= 300 then error("not a small ahead diff") else .files[] | .filename, (.previous_filename // empty) end')" &&
+              [ -n "$files" ]; then
+              run=false
+              while IFS= read -r file; do
+                case "$file" in
+                  .claude-plugin/plugin.json | .cursor-plugin/plugin.json | bin/slop-cop.binrun) ;;
+                  *) run=true; echo "$file changed since $tag; running the suite"; break ;;
+                esac
+              done <<<"$files"
+              [ "$run" = true ] || echo "$tag..$SHA changes only plugin manifests and binrun descriptor; skipping"
+            fi
+          else
+            if tree="$(gh api "repos/$REPO/git/commits/$SHA" --jq .tree.sha)" &&
+              heads="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | .head.sha')"; then
+              for head in $heads; do
+                head_tree="$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha)" || continue
+                [ "$head_tree" = "$tree" ] || continue
+                passed="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&status=success&per_page=1" --jq .total_count)" || continue
+                if [ "${passed:-0}" -gt 0 ]; then
+                  echo "$SHA has the tree of PR head $head, whose CI passed; skipping the rerun"
+                  run=false
+                  break
+                fi
+              done
+            fi
+            [ "$run" = false ] || echo "$SHA has no passing PR run at its tree; running the suite"
           fi
-          [ "$run" = false ] || echo "$SHA has no passing PR run at its tree; running the suite"
-          macos=true
-          if [ -n "${BEFORE//0/}" ] &&
-            files="$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq 'if (.files | length) >= 300 then error("too many files") else .files[] | .filename, (.previous_filename // empty) end')" &&
-            [ -n "$files" ]; then
-            macos=false
-            while IFS= read -r file; do
-              case "$file" in
-                AGENTS.md | CLAUDE.md | README.md | */AGENTS.md | */CLAUDE.md | .claude/* | docs/* | great-docs.yml | \
-                  .github/workflows/guides.yml | .github/workflows/docs.yml | .github/workflows/cc-notes.yml) ;;
-                *) macos=true; echo "$file changed; running the macOS legs"; break ;;
-              esac
-            done <<<"$files"
-          fi
-          [ "$macos" = true ] || echo "$BEFORE..$SHA changes only docs and guide files; skipping the macOS legs"
           echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "macos=$macos" >> "$GITHUB_OUTPUT"
 
-  # PR CI runs the linux leg; a push adds macOS. The gate drops the linux leg
-  # when the PR already graded this tree, and macOS when only docs moved.
   test:
-    name: test (${{ matrix.os }})
     needs: gate
-    if: ${{ !cancelled() && (needs.gate.outputs.run != 'false' || needs.gate.outputs.macos != 'false') }}
-    runs-on: ${{ matrix.os }}
+    if: ${{ !cancelled() && needs.gate.outputs.run != 'false' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ (github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]')) || (needs.gate.outputs.run == 'false' && fromJSON('["macos-latest"]')) || (needs.gate.outputs.macos == 'false' && fromJSON('["ubuntu-latest"]')) || fromJSON('["ubuntu-latest","macos-latest"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -104,60 +92,37 @@ jobs:
       - name: go build
         run: go build ./...
 
-  # The plugin marketplace serves .claude-plugin/plugin.json; hooks resolve the
-  # version-exact binary through bin/slop-cop.binrun. They must pin the same
-  # version — the release descriptor job moves them together, and this gate
-  # catches any drift (a stale autobump, a hand edit) before it merges.
-  agreement:
+  checks:
     needs: gate
-    if: ${{ !cancelled() && needs.gate.outputs.run != 'false' }}
+    if: ${{ !cancelled() && (needs.gate.outputs.run != 'false' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - id: checkout
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.sha }}
       - name: Assert plugin manifest and binrun descriptor agree on version
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: |
           manifest="$(jq -r .version .claude-plugin/plugin.json)"
           descriptor="$(tail -n +2 bin/slop-cop.binrun | jq -r .version.static)"
           test "$manifest" = "$descriptor" \
             || { echo "version drift: plugin.json=$manifest descriptor=$descriptor" >&2; exit 1; }
-
-  lint:
-    needs: gate
-    if: ${{ !cancelled() && needs.gate.outputs.run != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.commit || github.sha }}
-      - uses: actions/setup-go@v6
+      - id: go
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.gate.outputs.run != 'false' }}
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: true
           check-latest: true
       - name: golangci-lint
+        if: ${{ !cancelled() && steps.go.outcome == 'success' }}
         uses: golangci/golangci-lint-action@v9
         with:
           version: latest
-
-  vuln:
-    needs: gate
-    if: ${{ !cancelled() && needs.gate.outputs.run != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.commit || github.sha }}
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: true
-          check-latest: true
       - name: govulncheck
+        if: ${{ !cancelled() && steps.go.outcome == 'success' }}
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...

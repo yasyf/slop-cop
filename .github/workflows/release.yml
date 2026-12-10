@@ -45,7 +45,9 @@ jobs:
       # comments: AMFIUnserializeXML rejects them and codesign fails.
       # Ad-hoc signatures do not enforce any of this, so only a real
       # Developer ID build can verify the fix.
-      pre-build: echo "MACOS_CODESIGN_ENTITLEMENTS=$GITHUB_WORKSPACE/.github/macos-entitlements.plist" >> "$GITHUB_ENV"
+      pre-build: |
+        echo "MACOS_CODESIGN_ENTITLEMENTS=$GITHUB_WORKSPACE/.github/macos-entitlements.plist" >> "$GITHUB_ENV"
+        go test -race ./...
 
   # Refresh this repo's binrun descriptor + plugin.json in lockstep with the
   # release tag (the marketplace serves main HEAD): descriptor and manifest
@@ -103,7 +105,7 @@ jobs:
             echo "descriptor + plugin.json already at ${TAG#v}"
             exit 0
           fi
-          git commit -m "chore: sync slop-cop.binrun + plugin.json to ${TAG#v} [skip ci]"
+          git commit -m "chore(release): sync slop-cop.binrun + plugin.json to ${TAG#v} [skip ci]"
           for _ in 1 2 3; do
             git pull --rebase origin main && git push origin HEAD:main && exit 0
           done
@@ -141,7 +143,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "$plugin"
           if ! git diff --cached --quiet; then
-            git commit -m "chore(cursor): bump plugin version to ${version} [skip ci]"
+            git commit -m "chore(release): bump cursor plugin version to ${version} [skip ci]"
             pushed=false
             for _ in 1 2 3; do
               if git pull --rebase origin main && git push origin HEAD:main; then

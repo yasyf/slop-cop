@@ -20,14 +20,30 @@ concurrency:
   cancel-in-progress: false
 jobs:
   autobump:
+    if: github.event_name != 'push'
     uses: yasyf/cc-skills/.github/workflows/plugin-autobump.yml@plugin-v1
     with:
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
       strict: ${{ github.event_name == 'workflow_dispatch' && inputs.strict || false }}
       guard-plugins: "slop-cop"
   release:
-    needs: autobump
-    uses: yasyf/cc-skills/.github/workflows/plugin-release-tag.yml@plugin-v1
+    uses: yasyf/cc-skills/.github/workflows/plugin-release-tag.yml@ac3b5247ebecdffb0fe38ecd999d65420055d580
     with:
       release-workflow: release.yml
+      script-ref: ac3b5247ebecdffb0fe38ecd999d65420055d580
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+      paths: |
+        cmd
+        internal
+        go.mod
+        go.sum
+        .goreleaser.yaml
+        .github/macos-entitlements.plist
+        skills
+        commands
+        descriptor
+        scripts/install-binary.sh
+        scripts/render-descriptor.sh
+        .claude-plugin
+        .cursor-plugin
+        bin
