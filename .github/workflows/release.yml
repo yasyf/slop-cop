@@ -103,7 +103,7 @@ jobs:
             echo "descriptor + plugin.json already at ${TAG#v}"
             exit 0
           fi
-          git commit -m "chore: sync slop-cop.binrun + plugin.json to ${TAG#v} [skip ci]"
+          git commit -m "chore(release): sync slop-cop.binrun + plugin.json to ${TAG#v} [skip ci]"
           for _ in 1 2 3; do
             git pull --rebase origin main && git push origin HEAD:main && exit 0
           done
@@ -141,7 +141,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "$plugin"
           if ! git diff --cached --quiet; then
-            git commit -m "chore(cursor): bump plugin version to ${version} [skip ci]"
+            git commit -m "chore(release): bump cursor plugin version to ${version} [skip ci]"
             pushed=false
             for _ in 1 2 3; do
               if git pull --rebase origin main && git push origin HEAD:main; then
