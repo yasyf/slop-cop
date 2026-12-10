@@ -92,56 +92,37 @@ jobs:
       - name: go build
         run: go build ./...
 
-  agreement:
+  checks:
     needs: gate
     if: ${{ !cancelled() && (needs.gate.outputs.run != 'false' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - id: checkout
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.sha }}
       - name: Assert plugin manifest and binrun descriptor agree on version
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: |
           manifest="$(jq -r .version .claude-plugin/plugin.json)"
           descriptor="$(tail -n +2 bin/slop-cop.binrun | jq -r .version.static)"
           test "$manifest" = "$descriptor" \
             || { echo "version drift: plugin.json=$manifest descriptor=$descriptor" >&2; exit 1; }
-
-  lint:
-    needs: gate
-    if: ${{ !cancelled() && needs.gate.outputs.run != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.commit || github.sha }}
-      - uses: actions/setup-go@v6
+      - id: go
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.gate.outputs.run != 'false' }}
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: true
           check-latest: true
       - name: golangci-lint
+        if: ${{ !cancelled() && steps.go.outcome == 'success' }}
         uses: golangci/golangci-lint-action@v9
         with:
           version: latest
-
-  vuln:
-    needs: gate
-    if: ${{ !cancelled() && needs.gate.outputs.run != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.commit || github.sha }}
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: true
-          check-latest: true
       - name: govulncheck
+        if: ${{ !cancelled() && steps.go.outcome == 'success' }}
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
