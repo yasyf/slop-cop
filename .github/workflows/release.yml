@@ -45,7 +45,9 @@ jobs:
       # comments: AMFIUnserializeXML rejects them and codesign fails.
       # Ad-hoc signatures do not enforce any of this, so only a real
       # Developer ID build can verify the fix.
-      pre-build: echo "MACOS_CODESIGN_ENTITLEMENTS=$GITHUB_WORKSPACE/.github/macos-entitlements.plist" >> "$GITHUB_ENV"
+      pre-build: |
+        echo "MACOS_CODESIGN_ENTITLEMENTS=$GITHUB_WORKSPACE/.github/macos-entitlements.plist" >> "$GITHUB_ENV"
+        go test -race ./...
 
   # Refresh this repo's binrun descriptor + plugin.json in lockstep with the
   # release tag (the marketplace serves main HEAD): descriptor and manifest

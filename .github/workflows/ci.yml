@@ -30,7 +30,6 @@ jobs:
       pull-requests: read
     outputs:
       run: ${{ steps.check.outputs.run }}
-      macos: ${{ steps.check.outputs.macos }}
     steps:
       - id: check
         env:
@@ -38,10 +37,8 @@ jobs:
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           SHA: ${{ inputs.commit || github.sha }}
-          BEFORE: ${{ github.event.before }}
         run: |
           run=true
-          macos=true
           if [ "$EVENT" = workflow_dispatch ]; then
             if tag="$(gh api --paginate --slurp "repos/$REPO/git/matching-refs/tags/v?per_page=100" --jq '[.[][].ref | ltrimstr("refs/tags/") | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last // empty')" &&
               [ -n "$tag" ] &&
@@ -54,10 +51,7 @@ jobs:
                   *) run=true; echo "$file changed since $tag; running the suite"; break ;;
                 esac
               done <<<"$files"
-              if [ "$run" = false ]; then
-                macos=false
-                echo "$tag..$SHA changes only plugin manifests and binrun descriptor; skipping"
-              fi
+              [ "$run" = true ] || echo "$tag..$SHA changes only plugin manifests and binrun descriptor; skipping"
             fi
           else
             if tree="$(gh api "repos/$REPO/git/commits/$SHA" --jq .tree.sha)" &&
@@ -74,35 +68,14 @@ jobs:
               done
             fi
             [ "$run" = false ] || echo "$SHA has no passing PR run at its tree; running the suite"
-            if [ -n "${BEFORE//0/}" ] &&
-              files="$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq 'if (.files | length) >= 300 then error("too many files") else .files[] | .filename, (.previous_filename // empty) end')" &&
-              [ -n "$files" ]; then
-              macos=false
-              while IFS= read -r file; do
-                case "$file" in
-                  AGENTS.md | CLAUDE.md | README.md | */AGENTS.md | */CLAUDE.md | .claude/* | docs/* | great-docs.yml | \
-                    .github/workflows/guides.yml | .github/workflows/docs.yml | .github/workflows/cc-notes.yml) ;;
-                  *) macos=true; echo "$file changed; running the macOS legs"; break ;;
-                esac
-              done <<<"$files"
-            fi
-            [ "$macos" = true ] || echo "$BEFORE..$SHA changes only docs and guide files; skipping the macOS legs"
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "macos=$macos" >> "$GITHUB_OUTPUT"
 
-  # PR CI runs the linux leg; a push adds macOS. The gate drops the linux leg
-  # when the PR already graded this tree, and macOS when only docs moved.
   test:
-    name: test (${{ matrix.os }})
     needs: gate
-    if: ${{ !cancelled() && (needs.gate.outputs.run != 'false' || needs.gate.outputs.macos != 'false') }}
-    runs-on: ${{ matrix.os }}
+    if: ${{ !cancelled() && needs.gate.outputs.run != 'false' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ (github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]')) || (needs.gate.outputs.run == 'false' && fromJSON('["macos-latest"]')) || (needs.gate.outputs.macos == 'false' && fromJSON('["ubuntu-latest"]')) || fromJSON('["ubuntu-latest","macos-latest"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
