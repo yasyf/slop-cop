@@ -40,7 +40,7 @@ jobs:
         run: |
           run=true
           if [ "$EVENT" = workflow_dispatch ]; then
-            if tag="$(gh api --paginate --slurp "repos/$REPO/git/matching-refs/tags/v?per_page=100" --jq '[.[][].ref | ltrimstr("refs/tags/") | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last // empty')" &&
+            if tag="$(gh api --paginate "repos/$REPO/git/matching-refs/tags/v?per_page=100" --jq '.[].ref | ltrimstr("refs/tags/")' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)" &&
               [ -n "$tag" ] &&
               files="$(gh api "repos/$REPO/compare/$tag...$SHA" --jq 'if .status != "ahead" or (.files | length) >= 300 then error("not a small ahead diff") else .files[] | .filename, (.previous_filename // empty) end')" &&
               [ -n "$files" ]; then
