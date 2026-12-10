@@ -20,13 +20,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # On a push to main, decide what is left to grade. run=false: a merged PR
-  # whose head has this exact tree passed CI, so the jobs PR CI also runs are
-  # skipped. macos=false: every file the push changed is a doc or guide file,
-  # so the macOS legs (which PR CI never runs) are skipped too. Any lookup that
-  # fails falls through to running everything.
   gate:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -41,38 +36,58 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ inputs.commit || github.sha }}
           BEFORE: ${{ github.event.before }}
         run: |
           run=true
-          if tree="$(gh api "repos/$REPO/git/commits/$SHA" --jq .tree.sha)" &&
-            heads="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | .head.sha')"; then
-            for head in $heads; do
-              head_tree="$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha)" || continue
-              [ "$head_tree" = "$tree" ] || continue
-              passed="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&status=success&per_page=1" --jq .total_count)" || continue
-              if [ "${passed:-0}" -gt 0 ]; then
-                echo "$SHA has the tree of PR head $head, whose CI passed; skipping the rerun"
-                run=false
-                break
-              fi
-            done
-          fi
-          [ "$run" = false ] || echo "$SHA has no passing PR run at its tree; running the suite"
           macos=true
-          if [ -n "${BEFORE//0/}" ] &&
-            files="$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq 'if (.files | length) >= 300 then error("too many files") else .files[] | .filename, (.previous_filename // empty) end')" &&
-            [ -n "$files" ]; then
-            macos=false
-            while IFS= read -r file; do
-              case "$file" in
-                AGENTS.md | CLAUDE.md | README.md | */AGENTS.md | */CLAUDE.md | .claude/* | docs/* | great-docs.yml | \
-                  .github/workflows/guides.yml | .github/workflows/docs.yml | .github/workflows/cc-notes.yml) ;;
-                *) macos=true; echo "$file changed; running the macOS legs"; break ;;
-              esac
-            done <<<"$files"
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if tag="$(gh api --paginate --slurp "repos/$REPO/git/matching-refs/tags/v?per_page=100" --jq '[.[][].ref | ltrimstr("refs/tags/") | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last // empty')" &&
+              [ -n "$tag" ] &&
+              files="$(gh api "repos/$REPO/compare/$tag...$SHA" --jq 'if .status != "ahead" or (.files | length) >= 300 then error("not a small ahead diff") else .files[] | .filename, (.previous_filename // empty) end')" &&
+              [ -n "$files" ]; then
+              run=false
+              while IFS= read -r file; do
+                case "$file" in
+                  .claude-plugin/plugin.json | .cursor-plugin/plugin.json | bin/slop-cop.binrun) ;;
+                  *) run=true; echo "$file changed since $tag; running the suite"; break ;;
+                esac
+              done <<<"$files"
+              if [ "$run" = false ]; then
+                macos=false
+                echo "$tag..$SHA changes only plugin manifests and binrun descriptor; skipping"
+              fi
+            fi
+          else
+            if tree="$(gh api "repos/$REPO/git/commits/$SHA" --jq .tree.sha)" &&
+              heads="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | .head.sha')"; then
+              for head in $heads; do
+                head_tree="$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha)" || continue
+                [ "$head_tree" = "$tree" ] || continue
+                passed="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&status=success&per_page=1" --jq .total_count)" || continue
+                if [ "${passed:-0}" -gt 0 ]; then
+                  echo "$SHA has the tree of PR head $head, whose CI passed; skipping the rerun"
+                  run=false
+                  break
+                fi
+              done
+            fi
+            [ "$run" = false ] || echo "$SHA has no passing PR run at its tree; running the suite"
+            if [ -n "${BEFORE//0/}" ] &&
+              files="$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq 'if (.files | length) >= 300 then error("too many files") else .files[] | .filename, (.previous_filename // empty) end')" &&
+              [ -n "$files" ]; then
+              macos=false
+              while IFS= read -r file; do
+                case "$file" in
+                  AGENTS.md | CLAUDE.md | README.md | */AGENTS.md | */CLAUDE.md | .claude/* | docs/* | great-docs.yml | \
+                    .github/workflows/guides.yml | .github/workflows/docs.yml | .github/workflows/cc-notes.yml) ;;
+                  *) macos=true; echo "$file changed; running the macOS legs"; break ;;
+                esac
+              done <<<"$files"
+            fi
+            [ "$macos" = true ] || echo "$BEFORE..$SHA changes only docs and guide files; skipping the macOS legs"
           fi
-          [ "$macos" = true ] || echo "$BEFORE..$SHA changes only docs and guide files; skipping the macOS legs"
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "macos=$macos" >> "$GITHUB_OUTPUT"
 
@@ -104,13 +119,9 @@ jobs:
       - name: go build
         run: go build ./...
 
-  # The plugin marketplace serves .claude-plugin/plugin.json; hooks resolve the
-  # version-exact binary through bin/slop-cop.binrun. They must pin the same
-  # version — the release descriptor job moves them together, and this gate
-  # catches any drift (a stale autobump, a hand edit) before it merges.
   agreement:
     needs: gate
-    if: ${{ !cancelled() && needs.gate.outputs.run != 'false' }}
+    if: ${{ !cancelled() && (needs.gate.outputs.run != 'false' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
