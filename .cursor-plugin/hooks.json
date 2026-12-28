@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "\"${CURSOR_PLUGIN_ROOT}/bin/slop-cop\" --version >/dev/null 2>&1 || true"
+      }
+    ]
+  }
+}
