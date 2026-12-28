@@ -107,53 +107,8 @@ so test for the marker, never for a byte count or an exit code.
 Empty stdout, or `exit 137`, means an unchecked draft, never a clean one.
 Run the check again.
 
-JSON fields that matter in the loop:
-
-| Field                | Meaning                                                                                        |
-| -------------------- | ---------------------------------------------------------------------------------------------- |
-| `ran`                | Always `true`; its presence is the marker of a completed run.                                  |
-| `version`, `binary_path` | The build that produced the report. Read them when a rule ID or flag surprises you.        |
-| `violations`         | One entry per hit, with `ruleId`, `startIndex` and `endIndex` as UTF-8 byte offsets, `matchedText`, and on LLM-backed rules `explanation` and `suggestedChange`. |
-| `counts_by_rule`     | Empty when the draft is clean.                                                                 |
-| `rules`              | Fix guidance once per fired rule ID, as `name`, `category`, `tip`, and `rewriteHint`. Absent when nothing fired. |
-| `llm_effort`, `llm`  | What the semantic tiers resolved to and whether each pass ran; `llm.<tier>.error` names a failure. |
-| `config`             | The `.slopcop.toml` that filtered the run, when one applied.                                   |
-| `readability`        | An advisory Flesch estimate over at least 100 words of prose. Track it across revisions; it gates nothing. |
-
-The `rules` sidecar is the general answer to how a rule gets fixed. The
-tables under [Revise](#loop) cover the rules that fire most; for any other
-ID, follow the sidecar's `tip`.
-
-Exit codes:
-
-| Code | Meaning                                                              |
-| ---- | -------------------------------------------------------------------- |
-| 0    | Completed, clean or with violations. `--strict` is opt-in.           |
-| 1    | Completed with violations under `--strict`.                          |
-| 2    | IO error, including a `--config` path that does not exist.           |
-| 3    | An explicit LLM pass (`--llm`, `--llm-deep`, `--llm-effort=low\|high`) failed. Auto-enabled passes fail open instead. |
-| 4    | A bad flag, `--lang`, `--standard`, `$SLOP_COP_LLM` value, config key, or rule ID. |
-
-## Latency
-
-| Work                                       | Cost                                   |
-| ------------------------------------------ | -------------------------------------- |
-| Client-side rules (`--no-llm`)             | About 0.3s.                            |
-| Sentence tier, the default with `codex` on `$PATH` | Adds about 10s. That is the provider's floor; slop-cop adds nothing measurable to it. |
-| Document tier (`--llm-deep`)               | Adds about 7s more.                    |
-
-`--llm-effort`, its aliases, and `$SLOP_COP_LLM` are the only variables that
-move latency. Reading from stdin against a path, `--lang`, `--format`,
-`--lines`, and the size of a normal draft make no measurable difference. A
-remembered "stdin is slow" or "slop-cop hangs" comes from a run that carried
-the sentence tier. Before acting on any such memory, probe:
-
-```bash
-printf 'Probe.\n' | "$SLOP_COP" check --no-llm --format=compact -
-```
-
-That answers in under a second. If it does not, the binary or the machine is
-the problem, never the input form.
+For every JSON field, the `rules` sidecar, and the exit codes, read
+[references/report.md](references/report.md).
 
 ## Loop
 
@@ -181,62 +136,12 @@ the problem, never the input form.
    "$SLOP_COP" check docs/guide.md --lines 40:80 --no-llm --format=compact
    ```
 
-   Pass `--lang=markdown` for prose drafts on stdin. LLM drafts are
-   typically markdown-shaped, full of code fences, inline code, links, and
-   headings, and markdown mode masks those non-prose regions so detectors
-   only see the actual writing. It is safe on plain prose. On a path,
-   markdown extensions get markdown mode, `.html` and `.htm` get html mode,
-   and `.jsx`, `.tsx`, `.ts`, and `.js` get the matching tree-sitter mode,
-   which masks code so detectors only see comments, string literals,
-   template quasis, and JSX text. Pass `--standard=slop`, `--standard=base`,
-   or `--standard=google` to run a single rule layer; the default runs all
-   three.
+   Before you pick `--lang` for a file that is not markdown, or narrow the
+   run to one rule layer with `--standard`, read
+   [references/modes.md](references/modes.md).
 
-3. **Revise.** Fix google-layer hits first, since that layer defines the
-   house style. These are the rules that fire most on ordinary prose:
-
-   | Rule ID                    | Fix                                                                                      |
-   | -------------------------- | ---------------------------------------------------------------------------------------- |
-   | `reader-address-person`    | Address the reader as `you`; keep `the user` for the reader's own end users, and drop `we` and `let's` from procedures. |
-   | `passive-by-agent`         | Put the actor in front of the verb, so `X is validated by the server` becomes `The server validates X`. |
-   | `impersonal-recommendation`| Give the advice an owner with `We recommend that you ...`; use `must` for a requirement and `can` for an option. |
-   | `trivializing-difficulty`  | Delete `simply`, `easy`, `just`, `merely`, `quickly`; if effort matters, give a number instead. |
-   | `future-tense-behavior`    | Write the present tense: `the server returns a 200`, never `will return`.                |
-   | `time-bound-qualifier`     | Delete `currently` and `at present`; name the version or the date when the claim is bound to one. |
-   | `superlative-product-claim`| Replace the superlative with a scoped, sourced comparison, or describe the behavior instead. |
-   | `heading-sentence-case`    | Capitalize the first word and proper nouns only, so `Getting Started With The API` becomes `Get started with the API`. |
-   | `vague-link-text`          | Replace `click here` and `this document` with the destination's title.                   |
-   | `plain-word-swap`          | Use the everyday word: `use`, `start`, `run`, `so`, `before`, `help`.                    |
-   | `multiword-for-single-word`| Collapse the stock phrase, so `has the ability to` becomes `can` and `a number of` becomes `some`. |
-   | `latin-abbreviation`       | Write `that is` for `i.e.` and `for example` for `e.g.`, and finish the list instead of trailing off with `etc.` |
-   | `serial-comma`             | Put a comma before the `and` or `or` introducing the last item.                          |
-
-   Then fix slop-layer hits, applying the canonical fix for each
-   high-signal rule:
-
-   | Rule ID                  | Fix                                                                                    |
-   | ------------------------ | -------------------------------------------------------------------------------------- |
-   | `elevated-register`      | Replace `utilize` with `use`, `commence` with `start`, `facilitate` with `help`, `demonstrate` with `show`. |
-   | `filler-adverbs`         | Delete sentence-opening `importantly`, `essentially`, `fundamentally`, `ultimately`; the sentence must earn its own emphasis. |
-   | `hedge-stack`            | Keep at most one hedge per sentence; commit to the claim.                              |
-   | `em-dash-pivot`          | Replace the em-dash with the mark it stands in for, usually a period or a comma.       |
-   | `negation-pivot`         | Rewrite `not X, but Y` as one direct positive claim.                                   |
-   | `metaphor-crutch`        | Cut clichés like `north star`, `game changer`, `deep dive`; say the thing plainly.     |
-   | `important-to-note`      | Delete the phrase and let the point speak for itself.                                  |
-   | `throat-clearing`        | Delete the preamble paragraph entirely and open on the substance.                      |
-   | `sycophantic-frame`      | Delete the compliment and answer the question directly instead.                        |
-
-   Then fix base-layer hits, without introducing new google or slop hits:
-
-   | Rule ID            | Fix                                                                          |
-   | ------------------ | ---------------------------------------------------------------------------- |
-   | `long-sentence`    | Split past 40 words, at a joint the sentence already has.                    |
-   | `long-paragraph`   | Break the paragraph at the point where its second idea starts.               |
-   | `passive-voice`    | Put the actor in front of the verb, as in `the analyzer generates the report`. |
-   | `padded-verb`      | Cut `allows you to` and `is able to` down to the bare verb.                  |
-   | `nominalization`   | Use the verb the noun buries, so `make a decision` becomes `decide`.         |
-   | `missing-hyphen`   | Hyphenate the compound that modifies a noun, as in `a command-line tool`.    |
-   | `expletive-opener` | Promote the real subject, so `there are two ways` becomes `you can run it two ways`. |
+3. **Revise.** Read [references/revise.md](references/revise.md) for the
+   fix to each rule that fires most, layer by layer.
 
    Each violation's `matchedText` tells you exactly what to change. For a
    rule ID outside these tables, read `rules.<id>.tip` in the JSON report.
@@ -273,91 +178,12 @@ the problem, never the input form.
    report unless the user explicitly asks for it. Do not announce the loop;
    the point is that the result reads clean, not that the process happened.
 
-## Worked example
+## When you need more
 
-Draft the agent wrote, fenced here because it is sample input for the tool
-and never prose this document asserts:
-
-```text
-In an era of rapid change, it is important to note that, ultimately, the
-tapestry of modern software — and this is a paradigm shift — demands
-robust collaboration.
-```
-
-The `--no-llm` check flags `era-opener`, `important-to-note`,
-`filler-adverbs`, three `overused-intensifiers` hits, `metaphor-crutch`,
-and two `em-dash-pivot` hits.
-
-Revision:
-
-> Teams build modern software, and version control keeps those teams sane.
-
-A second pass returns a bare `counts` trailer, the semantic pass adds
-nothing, and that revision is what the user sees.
-
-## Semantic tiers
-
-Two LLM passes layer on top of the 178 client-side rules, selected with
-`--llm-effort=off|low|high|auto`. `auto` is the default and resolves to
-`low` when the `codex` CLI is on `$PATH`, else `off`.
-
-| Effort | Passes run          | Rules added                                                                                                      |
-| ------ | ------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `off`  | none                | none                                                                                                             |
-| `low`  | sentence tier       | 40 rules. The slop layer's `balanced-take`, `unnecessary-elaboration`, `grandiose-stakes`, `empathy-performance`, `sycophantic-frame`, `throat-clearing`, `pivot-paragraph`, `historical-analogy`, `false-vulnerability`, and `triple-construction`; the base layer's `agentless-passive`; and 29 google rules covering comma placement, ambiguous pronouns and demonstratives, noun stacks, jargon, and register. |
-| `high` | sentence + document | The `low` set plus 8 rules. `dead-metaphor`, `one-point-dilution`, `fractal-summaries`, the base layer's `term-consistency`, and the google layer's `repeated-procedure`, `unrecommended-option-menu`, `audience-consistency`, and `undefined-jargon`. |
-
-`slop-cop rules --llm-only` lists every LLM rule with its tier.
-
-| Control                  | Effect                                                   |
-| ------------------------ | -------------------------------------------------------- |
-| `--llm-effort=<level>`   | The underlying control; wins over everything below.      |
-| `--no-llm`               | `--llm-effort=off`. Wins over `--llm` and `--llm-deep`.  |
-| `--llm-deep`             | `--llm-effort=high`.                                     |
-| `--llm`                  | `--llm-effort=low`.                                      |
-| `$SLOP_COP_LLM`          | The same four values; applies when no flag does. A bad value exits 4. |
-
-Both detection tiers run `gpt-5.6-luna:low` through the `codex` CLI, with a
-45s budget per sentence-pass chunk and 90s for the document pass. `rewrite`
-and `plainify` run the `claude` CLI. Neither needs an API key. An
-auto-enabled pass that fails, whether codex is missing, logged out, rate
-limited, or timing out, is skipped. The report carries the client-side
-results, `llm.<tier>.ran` is `false`, and `llm.<tier>.error` names the
-cause. An explicitly requested pass that fails exits 3.
-
-## Suppress a rule
-
-A rule that keeps firing on a construction the house style mandates, such as
-`colon-elaboration` on a required `Context:` label, belongs in a
-`.slopcop.toml`, not in a fresh argument every session. slop-cop walks up from
-the input path to find one, `--config` overrides discovery, and the report's
-`config` field names the file that applied. The schema, with `disable`,
-`enable_only`, and per-glob `[[overrides]]`, is in the README under
-[Suppress rules with .slopcop.toml](../../README.md#suppress-rules-with-slopcoptoml).
-A suppressed rule never reaches the semantic tiers' prompt either. An unknown
-rule ID in the file exits 4 naming it.
-
-## Plain-English twins
-
-`slop-cop check` grades one piece of prose. `slop-cop plainify` writes a
-second one, a plain-English twin of text that is precise but hard to read
-cold, such as a register entry, a review finding, or a recorded decision. The
-twin sits beside the original, and the original stays authoritative.
-
-Reach for it whenever the reader sits outside the project. A finding that
-names `DQ4` reads fine to whoever wrote it and not at all to anyone else, and
-the same goes for claudish, the prose an agent writes for other agents.
-Plainify turns both into something a reader follows on one pass.
-
-```bash
-"$SLOP_COP" plainify draft.md --max-words 120 --name-by-title --glossary titles.json
-```
-
-The rewrite keeps every fact, name, number, and file path, and leaves fenced
-and inline code alone. `--max-words` and `--forbid <regex>` reach the model as
-instructions and are graded again once it answers, so
-`--forbid '\b(DQ|A|Q|V)\d+\b'` catches an identifier the rewrite kept. What a
-retry still misses lands in the result's `truncated` and `violations` fields
-instead of being dropped. `--json` reads an array of `{"id","text"}` entries
-and returns one result per entry, in the order they arrived. The
-`/slop-cop-plainify` command runs the same rewrite as a one-off.
+| Read | When |
+| ---- | ---- |
+| [references/latency.md](references/latency.md) | A run feels slow, or you remember stdin being slow or slop-cop hanging. |
+| [references/semantic-tiers.md](references/semantic-tiers.md) | You pick an `--llm-effort` level, or read `llm.<tier>.ran` or `llm.<tier>.error`. |
+| [references/suppress.md](references/suppress.md) | A rule keeps firing on a construction the house style mandates. |
+| [references/plainify.md](references/plainify.md) | You write a plain-English twin with `slop-cop plainify`. |
+| [references/worked-example.md](references/worked-example.md) | You want one draft taken through the loop end to end. |
