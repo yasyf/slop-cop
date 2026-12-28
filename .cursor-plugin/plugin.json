@@ -17,5 +17,6 @@
     "cli"
   ],
   "skills": "./skills/",
-  "commands": "./commands/"
+  "commands": "./commands/",
+  "hooks": "./.cursor-plugin/hooks.json"
 }

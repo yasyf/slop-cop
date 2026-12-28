@@ -65,6 +65,35 @@ func TestPluginPackaging(t *testing.T) {
 		t.Errorf("want 1 SessionStart hook, got %+v", claude.Hooks.SessionStart)
 	}
 
+	var cursor struct {
+		Hooks string `json:"hooks"`
+	}
+	b, err = os.ReadFile("../.cursor-plugin/plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &cursor); err != nil {
+		t.Fatal(err)
+	}
+	if cursor.Hooks != "./.cursor-plugin/hooks.json" {
+		t.Errorf("cursor manifest hooks = %q, want ./.cursor-plugin/hooks.json", cursor.Hooks)
+	}
+	var cursorHooks struct {
+		Hooks struct {
+			SessionStart []json.RawMessage `json:"sessionStart"`
+		} `json:"hooks"`
+	}
+	b, err = os.ReadFile("../.cursor-plugin/hooks.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &cursorHooks); err != nil {
+		t.Fatal(err)
+	}
+	if len(cursorHooks.Hooks.SessionStart) != 1 {
+		t.Errorf("want 1 Cursor sessionStart hook, got %d", len(cursorHooks.Hooks.SessionStart))
+	}
+
 	for _, dep := range []string{"../bin/slop-cop", "../bin/slop-cop.binrun"} {
 		if _, err := os.Stat(dep); err != nil {
 			t.Errorf("missing plugin dependency %s: %v", dep, err)
