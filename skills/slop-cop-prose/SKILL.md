@@ -1,6 +1,6 @@
 ---
 name: slop-cop-prose
-description: Detects and fixes LLM-generated prose tells and plain-language clarity problems using the slop-cop CLI. Use whenever the user asks to write, draft, revise, polish, or edit natural-language prose: blog posts, docs, PR descriptions, commit messages, release notes, marketing copy, emails.
+description: Use whenever the user asks to write, draft, revise, polish, or edit natural-language prose: blog posts, docs, PR descriptions, commit messages, release notes, marketing copy, emails. Detects and fixes LLM tells and clarity problems via slop-cop.
 allowed-tools: Bash(slop-cop:*), Bash(bash:*), Read
 ---
 
