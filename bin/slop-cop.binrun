@@ -3,46 +3,46 @@
   "schema": 1,
   "name": "slop-cop",
   "kind": "release-binary",
-  "version": {"static": "0.1.81"},
+  "version": {"static": "0.1.82"},
   "platforms": {
     "macos-aarch64": {
-      "size": 5087631,
+      "size": 5087633,
       "hash": "sha256",
-      "digest": "4f67d25786b8d1eed0d1dd2d638a71e70c34b51e6c55fa6f0d82ffd201b268e0",
+      "digest": "a9701a515e71c671682ce24126508011d817403c7d651c451add8ebe9b552492",
       "format": "tar.gz",
       "path": "slop-cop",
       "providers": [
-        {"type": "github-release", "repo": "yasyf/slop-cop", "tag": "v0.1.81", "name": "slop-cop_0.1.81_darwin_arm64.tar.gz"}
+        {"type": "github-release", "repo": "yasyf/slop-cop", "tag": "v0.1.82", "name": "slop-cop_0.1.82_darwin_arm64.tar.gz"}
       ]
     },
     "macos-x86_64": {
-      "size": 5638940,
+      "size": 5638941,
       "hash": "sha256",
-      "digest": "355b5ef17216c2e40871101410554de49930a42fb432162ac489613932affa79",
+      "digest": "cfdb19cdbee24d6d7d00a8cc7ab5bdaf71c570ac635ff60550e00de84ad4e4d0",
       "format": "tar.gz",
       "path": "slop-cop",
       "providers": [
-        {"type": "github-release", "repo": "yasyf/slop-cop", "tag": "v0.1.81", "name": "slop-cop_0.1.81_darwin_amd64.tar.gz"}
+        {"type": "github-release", "repo": "yasyf/slop-cop", "tag": "v0.1.82", "name": "slop-cop_0.1.82_darwin_amd64.tar.gz"}
       ]
     },
     "linux-x86_64": {
-      "size": 6552847,
+      "size": 6552839,
       "hash": "sha256",
-      "digest": "2a21acee71c884ad3a8c1e0e0a57e36eeee14b62bf542d37b47d9b7ab43f11ed",
+      "digest": "c263d705bebb6e4469d740d261d36a356b11a73a203f3cb6d7f0c72f35354b71",
       "format": "tar.gz",
       "path": "slop-cop",
       "providers": [
-        {"type": "github-release", "repo": "yasyf/slop-cop", "tag": "v0.1.81", "name": "slop-cop_0.1.81_linux_amd64.tar.gz"}
+        {"type": "github-release", "repo": "yasyf/slop-cop", "tag": "v0.1.82", "name": "slop-cop_0.1.82_linux_amd64.tar.gz"}
       ]
     },
     "linux-aarch64": {
-      "size": 6091643,
+      "size": 6091639,
       "hash": "sha256",
-      "digest": "f9808956cc02f8eaae896128bb67a108a9474f220d391cc33199d91678381b24",
+      "digest": "517030cd1904376bf89734d20e95fa5c4253663367b88c8376784c53e6254ae8",
       "format": "tar.gz",
       "path": "slop-cop",
       "providers": [
-        {"type": "github-release", "repo": "yasyf/slop-cop", "tag": "v0.1.81", "name": "slop-cop_0.1.81_linux_arm64.tar.gz"}
+        {"type": "github-release", "repo": "yasyf/slop-cop", "tag": "v0.1.82", "name": "slop-cop_0.1.82_linux_arm64.tar.gz"}
       ]
     }
   }
