@@ -13,7 +13,7 @@ var entryCeilings = map[string]int{"slop-cop-prose": 8800}
 func TestSkillSizes(t *testing.T) {
 	paths, _ := filepath.Glob("*/SKILL.md")
 	for _, path := range paths {
-		b, err := os.ReadFile(path)
+		b, err := os.ReadFile(path) //nolint:gosec // path comes from a fixed Glob
 		if err != nil {
 			t.Fatal(err)
 		}
