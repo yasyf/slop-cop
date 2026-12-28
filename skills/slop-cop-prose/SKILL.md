@@ -1,6 +1,6 @@
 ---
 name: slop-cop-prose
-description: Detects and fixes LLM-generated prose tells and plain-language clarity problems using the slop-cop CLI. Triggers whenever the user asks the agent to write, draft, revise, polish, or edit natural-language prose (blog posts, docs, PR descriptions, commit messages, release notes, marketing copy, emails). The agent pipes its own draft through `slop-cop check -`, revises against the violation report, and delivers only the cleaned result.
+description: Detects and fixes LLM-generated prose tells and plain-language clarity problems using the slop-cop CLI. Use whenever the user asks to write, draft, revise, polish, or edit natural-language prose: blog posts, docs, PR descriptions, commit messages, release notes, marketing copy, emails.
 allowed-tools: Bash(slop-cop:*), Bash(bash:*), Read
 ---
 
@@ -23,7 +23,9 @@ span it matched, and the older rule keeps firing everywhere else. You do not
 have to arbitrate that; slop-cop already has.
 
 This is a **self-review** loop. The draft and the review tool are both
-yours; the user sees only the revised result.
+yours; the user sees only the revised result. The agent pipes its own draft
+through `slop-cop check -`, revises against the violation report, and
+delivers only the cleaned result.
 
 Writing always runs on fable; never delegate the draft or the revision to a
 down-routed subagent. Inherit the session model or pass `model: fable`.
