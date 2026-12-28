@@ -162,6 +162,26 @@ jobs:
           COMMIT: ${{ steps.commit.outputs.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          watch_run() (
+            run_id="$1"
+            err_file="$(mktemp)"
+            trap 'rm -f "$err_file"' EXIT
+            for attempt in 1 2 3 4 5 6 7 8 9 10; do
+              rc=0
+              gh run watch "$run_id" --repo "$GITHUB_REPOSITORY" --exit-status 2>"$err_file" || rc=$?
+              if [ "$rc" -eq 0 ]; then
+                cat "$err_file" >&2
+                exit 0
+              fi
+              if [ "$attempt" -lt 10 ] && grep -Fq 'failed to get run: HTTP 404' "$err_file"; then
+                echo "run ${run_id} not visible yet (attempt ${attempt}/10); retrying..." >&2
+                sleep 2
+                continue
+              fi
+              cat "$err_file" >&2
+              exit "$rc"
+            done
+          )
           pids=()
           for workflow in ci.yml guides.yml; do
             response="$(
@@ -172,7 +192,7 @@ jobs:
                   --input -
             )"
             run_id="$(jq -er '.workflow_run_id' <<<"$response")"
-            gh run watch "$run_id" --repo "$GITHUB_REPOSITORY" --exit-status &
+            watch_run "$run_id" &
             pids+=("$!")
           done
           status=0

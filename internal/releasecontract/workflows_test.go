@@ -47,6 +47,7 @@ func TestPostreleaseWorkflows(t *testing.T) {
 		"for workflow in ci.yml guides.yml",
 		"X-GitHub-Api-Version: 2026-03-10",
 		"gh run watch",
+		"failed to get run: HTTP 404",
 		`wait "$pid" || status=1`,
 	} {
 		if !strings.Contains(release, required) {
