@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -327,9 +329,9 @@ Choose one with --llm-effort (off|low|high|auto), or use the sugar aliases:
 
 $SLOP_COP_LLM takes the same four values and applies when no flag does.
 When the codex CLI is on $PATH, --llm-effort=auto resolves to 'low';
-otherwise 'off'. Auto-enabled passes fail open (the
-failure is reported under 'llm.<tier>.error' and the client-side results
-are still returned); explicit passes propagate the error as exit code 3.
+otherwise 'off'. Auto-enabled passes fail open only on timeouts (the
+timeout is reported under 'llm.<tier>.error' and the client-side results
+are still returned); other failures and explicit passes exit with code 3.
 
 Input is taken from the path argument, or from stdin when the path is "-"
 or omitted.
@@ -482,11 +484,11 @@ linting just the lines an edit touched:
 			opts := llm.Options{Model: sentModel, Timeout: sentTO, Rules: catalogue}
 			vs, err := llm.RunSentence(ctx, scanText, opts)
 			if err != nil {
-				if auto {
-					fmt.Fprintln(os.Stderr, "slop-cop: sentence LLM pass skipped (auto-enabled, codex failed):", err)
+				if auto && errors.Is(err, context.DeadlineExceeded) {
+					fmt.Fprintln(os.Stderr, "slop-cop: sentence LLM pass skipped (auto-enabled, codex timed out):", err)
 					ensureReport().Sentence = &llmPassStatus{Auto: true, Ran: false, Error: err.Error()}
 				} else {
-					return llmError{err: fmt.Errorf("sentence pass: %w", err)}
+					return llmError{err: fmt.Errorf("sentence pass failed (use --no-llm to skip): %w", err)}
 				}
 			} else {
 				violations = append(violations, vs...)

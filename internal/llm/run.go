@@ -83,7 +83,7 @@ func RunSchema(ctx context.Context, cfg Config, system, user string, schema json
 	// lets a rate-limited provider run many times its own length. The
 	// context is spawnllm's only bound on the whole retry loop.
 	runCtx, cancel := context.WithTimeoutCause(ctx, cfg.Timeout,
-		fmt.Errorf("%s timed out after %s including retries", cfg.Provider, cfg.Timeout))
+		fmt.Errorf("%s timed out after %s including retries: %w", cfg.Provider, cfg.Timeout, context.DeadlineExceeded))
 	defer cancel()
 
 	resp, err := spawnllm.RunOn(runCtx, backend, spec)
