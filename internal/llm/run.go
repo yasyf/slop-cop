@@ -83,17 +83,13 @@ func RunSchema(ctx context.Context, cfg Config, system, user string, schema json
 	// lets a rate-limited provider run many times its own length. The
 	// context is spawnllm's only bound on the whole retry loop.
 	runCtx, cancel := context.WithTimeoutCause(ctx, cfg.Timeout,
-		fmt.Errorf("%s timed out after %s including retries", cfg.Provider, cfg.Timeout))
+		fmt.Errorf("%s timed out after %s including retries: %w", cfg.Provider, cfg.Timeout, context.DeadlineExceeded))
 	defer cancel()
 
 	resp, err := spawnllm.RunOn(runCtx, backend, spec)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			cause := context.Cause(runCtx)
-			if cause == nil {
-				cause = err
-			}
-			return timeoutError{err: cause}
+			return context.Cause(runCtx)
 		}
 		return cappedError(err)
 	}
@@ -107,18 +103,6 @@ func RunSchema(ctx context.Context, cfg Config, system, user string, schema json
 		return fmt.Errorf("llm: decoding result (%w): %s", err, truncate(resp.Result.Raw, 400))
 	}
 	return nil
-}
-
-// timeoutError keeps context.DeadlineExceeded matchable via errors.Is while
-// preserving the human-readable timeout cause as its message.
-type timeoutError struct{ err error }
-
-func (e timeoutError) Error() string {
-	return e.err.Error()
-}
-
-func (e timeoutError) Unwrap() []error {
-	return []error{e.err, context.DeadlineExceeded}
 }
 
 // providerErrorLimit caps a provider CLI's error text. A non-zero exit echoes
